@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { NavDrawer } from './components/NavDrawer';
 import { ProjectModal } from './components/ProjectModal';
@@ -6,12 +6,43 @@ import { ResilientImage } from './components/ResilientImage';
 import { ResumeModal } from './components/ResumeModal';
 import {
   EDUCATION,
+  EducationItem,
   PORTFOLIO_PROFILE,
   PROFESSIONAL_INTERESTS,
   PROJECTS,
   ProjectItem,
   SKILL_GROUPS,
+  SkillGroup,
 } from './data/portfolio';
+import {
+  ApiError,
+  fetchProfile,
+  fetchProjects,
+  fetchSkills,
+  PortfolioProfileData,
+  submitContactMessage,
+} from './services/api';
+
+const DEFAULT_PROFILE_DATA: PortfolioProfileData = {
+  monogram: PORTFOLIO_PROFILE.monogram,
+  name: PORTFOLIO_PROFILE.name,
+  role: PORTFOLIO_PROFILE.role,
+  institution: PORTFOLIO_PROFILE.institution,
+  location: PORTFOLIO_PROFILE.location,
+  email: PORTFOLIO_PROFILE.email,
+  heroBio: PORTFOLIO_PROFILE.heroBio,
+  aboutHeading: 'Bridging intelligent systems with thoughtful design.',
+  aboutParagraphs: [
+    'I am currently pursuing a B.Tech in Artificial Intelligence and Machine Learning at REVA University, Bengaluru, building on a strong hardware and systems foundation from my Diploma in Electronics and Communication Engineering.',
+    'My work sits at the intersection of machine learning, full-stack software development, and visual storytelling—combining analytical rigor with clean editorial interfaces, graphic design, and video editing.',
+  ],
+  professionalInterests: PROFESSIONAL_INTERESTS,
+  portraitUrl: PORTFOLIO_PROFILE.portraitUrl,
+  portraitAlt: PORTFOLIO_PROFILE.portraitAlt,
+  resumeFile: '',
+  socials: PORTFOLIO_PROFILE.socials,
+  education: EDUCATION,
+};
 
 function SocialIcon({ name }: { name: string }) {
   if (name === 'LinkedIn') {
@@ -40,36 +71,120 @@ export default function App() {
   const [resumeOpen, setResumeOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
 
+  const [profile, setProfile] = useState<PortfolioProfileData>(DEFAULT_PROFILE_DATA);
+  const [skillGroups, setSkillGroups] = useState<SkillGroup[]>(SKILL_GROUPS);
+  const [projects, setProjects] = useState<ProjectItem[]>(PROJECTS);
+  const [education, setEducation] = useState<EducationItem[]>(EDUCATION);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [dataError, setDataError] = useState<string | null>(null);
+
   const [contactName, setContactName] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+  const [contactSubject, setContactSubject] = useState('Portfolio Inquiry');
   const [contactMessage, setContactMessage] = useState('');
+  const [contactSubmitting, setContactSubmitting] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
   const [contactSent, setContactSent] = useState(false);
+  const [contactSuccessMessage, setContactSuccessMessage] = useState(
+    'Thank you — your message has been sent.'
+  );
 
-  const featuredProjects = PROJECTS.filter((p) => p.featured);
-  const secondaryProjects = PROJECTS.filter((p) => !p.featured);
+  const loadPortfolioData = useCallback(async (signal?: AbortSignal) => {
+    setIsLoadingData(true);
+    setDataError(null);
+
+    try {
+      const [profileData, projectsData, skillsData] = await Promise.all([
+        fetchProfile(signal),
+        fetchProjects(signal),
+        fetchSkills(signal),
+      ]);
+
+      setProfile(profileData);
+      setEducation(profileData.education);
+      setProjects(projectsData);
+      setSkillGroups(skillsData);
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') return;
+      setDataError(
+        err instanceof ApiError
+          ? err.message
+          : 'Unable to reach portfolio API. Showing cached portfolio details.'
+      );
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoadingData(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadPortfolioData(controller.signal);
+    return () => controller.abort();
+  }, [loadPortfolioData]);
+
+  const featuredProjects = projects.filter((p) => p.featured);
+  const secondaryProjects = projects.filter((p) => !p.featured);
 
   const handleProjectInquire = (projectTitle: string) => {
     setSelectedProject(null);
+    setContactSubject(`Project Walkthrough: ${projectTitle}`);
     setContactMessage(`Hi Vishwanath, I'd love to see a walkthrough of "${projectTitle}".`);
     setContactSent(false);
+    setContactError(null);
     const contactEl = document.getElementById('contact');
     contactEl?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleContactSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleContactSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setContactSent(true);
-    setContactName('');
-    setContactEmail('');
-    setContactMessage('');
+    if (contactSubmitting) return;
+
+    setContactSubmitting(true);
+    setContactError(null);
+    setContactSent(false);
+
+    try {
+      const response = await submitContactMessage({
+        name: contactName,
+        email: contactEmail,
+        subject: contactSubject,
+        message: contactMessage,
+      });
+      setContactSent(true);
+      setContactSuccessMessage(
+        response.message || 'Thank you — your message has been sent successfully.'
+      );
+      setContactName('');
+      setContactEmail('');
+      setContactSubject('Portfolio Inquiry');
+      setContactMessage('');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        const detailMessage = err.details ? Object.values(err.details)[0] : '';
+        setContactError(detailMessage || err.message);
+      } else {
+        setContactError('Failed to send your message. Please try again shortly.');
+      }
+    } finally {
+      setContactSubmitting(false);
+    }
   };
 
   return (
     <div className="min-h-screen relative overflow-x-hidden bg-surface">
       <AtmosphericBackground />
 
-      <NavDrawer isOpen={navOpen} onClose={() => setNavOpen(false)} />
-      <ResumeModal isOpen={resumeOpen} onClose={() => setResumeOpen(false)} />
+      <NavDrawer isOpen={navOpen} onClose={() => setNavOpen(false)} profile={profile} />
+      <ResumeModal
+        isOpen={resumeOpen}
+        onClose={() => setResumeOpen(false)}
+        profile={profile}
+        education={education}
+        skillGroups={skillGroups}
+        projects={projects}
+      />
       <ProjectModal
         project={selectedProject}
         onClose={() => setSelectedProject(null)}
@@ -89,7 +204,7 @@ export default function App() {
                   href="#hero"
                   className="font-display text-title-lg tracking-tight text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm whitespace-nowrap shrink-0"
                 >
-                  {PORTFOLIO_PROFILE.monogram}
+                  {profile.monogram}
                 </a>
 
                 {/* Mobile-only Resume & Hamburger (visible below lg) */}
@@ -143,13 +258,13 @@ export default function App() {
 
                 <div className="flex flex-col gap-gutter-md">
                   <p className="font-title text-title-md text-on-primary">
-                    {PORTFOLIO_PROFILE.role}
+                    {profile.role}
                   </p>
                   <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-on-primary text-balance">
-                    {PORTFOLIO_PROFILE.name}
+                    {profile.name}
                   </h1>
                   <p className="font-body text-body-md text-on-primary text-pretty max-w-md">
-                    {PORTFOLIO_PROFILE.heroBio}
+                    {profile.heroBio}
                   </p>
 
                   <div className="pt-gutter-sm">
@@ -173,7 +288,7 @@ export default function App() {
               <footer className="flex flex-col gap-gutter-xs">
                 <span className="font-label text-label-sm text-on-primary">Follow me:</span>
                 <div className="flex items-center gap-gutter-md">
-                  {PORTFOLIO_PROFILE.socials.map((social) => (
+                  {profile.socials.map((social) => (
                     <a
                       key={social.name}
                       href={social.href}
@@ -192,9 +307,9 @@ export default function App() {
             {/* Right Section (~52%): Full-Bleed Editorial Portrait + Top-Right Nav */}
             <div className="relative bg-lavender min-h-[420px] lg:min-h-[640px]">
               <ResilientImage
-                src={PORTFOLIO_PROFILE.portraitUrl}
-                alt={PORTFOLIO_PROFILE.portraitAlt}
-                fallbackTitle={PORTFOLIO_PROFILE.name}
+                src={profile.portraitUrl}
+                alt={profile.portraitAlt}
+                fallbackTitle={profile.name}
                 fallbackIcon="portrait"
                 className="w-full h-full object-cover object-top"
               />
@@ -229,24 +344,28 @@ export default function App() {
             <div className="lg:col-span-5 flex flex-col gap-gutter-sm">
               <span className="font-label text-label-md text-lavender">01 · About Me</span>
               <h2 className="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-surface text-balance">
-                Bridging intelligent systems with thoughtful design.
+                {profile.aboutHeading}
               </h2>
             </div>
 
             <div className="lg:col-span-7 flex flex-col gap-gutter-lg">
-              <p className="font-body text-body-lg text-on-surface-variant text-pretty">
-                I am currently pursuing a B.Tech in Artificial Intelligence and Machine Learning at REVA University, Bengaluru, building on a strong hardware and systems foundation from my Diploma in Electronics and Communication Engineering.
-              </p>
-              <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                My work sits at the intersection of machine learning, full-stack software development, and visual storytelling—combining analytical rigor with clean editorial interfaces, graphic design, and video editing.
-              </p>
+              {profile.aboutParagraphs.map((paragraph, index) => (
+                <p
+                  key={index}
+                  className={`font-body ${
+                    index === 0 ? 'text-body-lg' : 'text-body-md'
+                  } text-on-surface-variant text-pretty`}
+                >
+                  {paragraph}
+                </p>
+              ))}
 
               <div className="flex flex-col gap-gutter-sm pt-gutter-xs">
                 <span className="font-label text-label-lg text-on-surface">
                   Professional Interests
                 </span>
                 <div className="flex flex-wrap gap-gutter-sm">
-                  {PROFESSIONAL_INTERESTS.map((interest) => (
+                  {profile.professionalInterests.map((interest) => (
                     <span
                       key={interest}
                       className="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-surface-container text-on-surface font-label text-label-md whitespace-nowrap"
@@ -269,37 +388,68 @@ export default function App() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
-            {SKILL_GROUPS.map((group) => (
-              <article
-                key={group.id}
-                className="h-full rounded-lg bg-surface-container-low p-gutter-xl flex flex-col gap-gutter-md"
+          {dataError && (
+            <div
+              role="status"
+              className="rounded-lg bg-surface-container-low px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md"
+            >
+              <span className="font-body text-body-md text-on-surface-variant">{dataError}</span>
+              <button
+                type="button"
+                onClick={() => loadPortfolioData()}
+                className="font-label text-label-md text-lavender hover:text-on-surface transition-colors"
               >
-                <header className="flex items-center gap-gutter-sm">
-                  <span
-                    className="material-symbols-outlined text-lavender text-[22px]"
-                    aria-hidden="true"
-                  >
-                    {group.icon}
-                  </span>
-                  <h3 className="font-headline text-title-lg text-on-surface">{group.title}</h3>
-                </header>
-                <p className="font-body text-body-md text-on-surface-variant">
-                  {group.description}
-                </p>
-                <div className="flex flex-wrap gap-gutter-sm pt-gutter-xs">
-                  {group.skills.map((skill) => (
+                Retry
+              </button>
+            </div>
+          )}
+
+          {isLoadingData && skillGroups.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+              {[0, 1, 2].map((item) => (
+                <div
+                  key={item}
+                  className="h-44 rounded-lg bg-surface-container-low p-gutter-xl animate-pulse"
+                />
+              ))}
+            </div>
+          ) : skillGroups.length === 0 ? (
+            <div className="rounded-lg bg-surface-container-low p-gutter-xl font-body text-body-md text-on-surface-variant">
+              No technical skills have been published yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+              {skillGroups.map((group) => (
+                <article
+                  key={group.id}
+                  className="h-full rounded-lg bg-surface-container-low p-gutter-xl flex flex-col gap-gutter-md"
+                >
+                  <header className="flex items-center gap-gutter-sm">
                     <span
-                      key={skill}
-                      className="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-surface-container text-on-surface font-label text-label-md whitespace-nowrap"
+                      className="material-symbols-outlined text-lavender text-[22px]"
+                      aria-hidden="true"
                     >
-                      {skill}
+                      {group.icon}
                     </span>
-                  ))}
-                </div>
-              </article>
-            ))}
-          </div>
+                    <h3 className="font-headline text-title-lg text-on-surface">{group.title}</h3>
+                  </header>
+                  <p className="font-body text-body-md text-on-surface-variant">
+                    {group.description}
+                  </p>
+                  <div className="flex flex-wrap gap-gutter-sm pt-gutter-xs">
+                    {group.skills.map((skill) => (
+                      <span
+                        key={skill}
+                        className="inline-flex items-center px-gutter-md py-gutter-xs rounded-full bg-surface-container text-on-surface font-label text-label-md whitespace-nowrap"
+                      >
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* SECTION 4: SELECTED PROJECTS */}
@@ -311,129 +461,150 @@ export default function App() {
             </h2>
           </div>
 
-          {/* Top Row: 2 Featured Projects */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
-            {featuredProjects.map((project) => (
-              <article
-                key={project.id}
-                className="h-full rounded-lg bg-surface-container-low overflow-hidden shadow-xl flex flex-col justify-between"
-              >
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(project)}
-                    aria-label={`Preview ${project.title}`}
-                    className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <ResilientImage
-                      src={project.imageUrl}
-                      alt={project.imageAlt}
-                      fallbackTitle={project.title}
-                      fallbackIcon={project.fallbackIcon}
-                      className="w-full h-56 object-cover"
-                    />
-                  </button>
-                  <div className="p-gutter-xl flex flex-col gap-gutter-md">
-                    <header className="flex flex-col gap-gutter-xs">
-                      <h3 className="font-headline text-title-lg text-on-surface">
-                        {project.title}
-                      </h3>
-                      <p className="font-label text-label-md text-lavender">{project.stack}</p>
-                    </header>
-                    <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                      {project.description}
-                    </p>
-                  </div>
+          {isLoadingData && projects.length === 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
+              {[0, 1].map((item) => (
+                <div
+                  key={item}
+                  className="h-80 rounded-lg bg-surface-container-low animate-pulse"
+                />
+              ))}
+            </div>
+          ) : projects.length === 0 ? (
+            <div className="rounded-lg bg-surface-container-low p-gutter-xl font-body text-body-md text-on-surface-variant">
+              No projects have been published yet.
+            </div>
+          ) : (
+            <>
+              {/* Top Row: Featured Projects */}
+              {featuredProjects.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
+                  {featuredProjects.map((project) => (
+                    <article
+                      key={project.id}
+                      className="h-full rounded-lg bg-surface-container-low overflow-hidden shadow-xl flex flex-col justify-between"
+                    >
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProject(project)}
+                          aria-label={`Preview ${project.title}`}
+                          className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <ResilientImage
+                            src={project.imageUrl}
+                            alt={project.imageAlt}
+                            fallbackTitle={project.title}
+                            fallbackIcon={project.fallbackIcon}
+                            className="w-full h-56 object-cover"
+                          />
+                        </button>
+                        <div className="p-gutter-xl flex flex-col gap-gutter-md">
+                          <header className="flex flex-col gap-gutter-xs">
+                            <h3 className="font-headline text-title-lg text-on-surface">
+                              {project.title}
+                            </h3>
+                            <p className="font-label text-label-md text-lavender">{project.stack}</p>
+                          </header>
+                          <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                            {project.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <footer className="px-gutter-xl pb-gutter-xl pt-gutter-xs flex items-center gap-gutter-lg">
+                        <a
+                          href={project.githubUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>GitHub</span>
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProject(project)}
+                          className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                        >
+                          <span>Live Demo</span>
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            arrow_forward
+                          </span>
+                        </button>
+                      </footer>
+                    </article>
+                  ))}
                 </div>
+              )}
 
-                <footer className="px-gutter-xl pb-gutter-xl pt-gutter-xs flex items-center gap-gutter-lg">
-                  <a
-                    href={project.githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>GitHub</span>
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      open_in_new
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(project)}
-                    className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
-                  >
-                    <span>Live Demo</span>
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      arrow_forward
-                    </span>
-                  </button>
-                </footer>
-              </article>
-            ))}
-          </div>
+              {/* Bottom Row: Secondary Projects */}
+              {secondaryProjects.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+                  {secondaryProjects.map((project) => (
+                    <article
+                      key={project.id}
+                      className="h-full rounded-lg bg-surface-container-low overflow-hidden shadow-xl flex flex-col justify-between"
+                    >
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProject(project)}
+                          aria-label={`Preview ${project.title}`}
+                          className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        >
+                          <ResilientImage
+                            src={project.imageUrl}
+                            alt={project.imageAlt}
+                            fallbackTitle={project.title}
+                            fallbackIcon={project.fallbackIcon}
+                            className="w-full h-44 object-cover"
+                          />
+                        </button>
+                        <div className="p-gutter-xl flex flex-col gap-gutter-sm">
+                          <header className="flex flex-col gap-gutter-xs">
+                            <h3 className="font-headline text-title-lg text-on-surface">
+                              {project.title}
+                            </h3>
+                            <p className="font-label text-label-md text-lavender">{project.stack}</p>
+                          </header>
+                          <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                            {project.description}
+                          </p>
+                        </div>
+                      </div>
 
-          {/* Bottom Row: 3 Projects */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
-            {secondaryProjects.map((project) => (
-              <article
-                key={project.id}
-                className="h-full rounded-lg bg-surface-container-low overflow-hidden shadow-xl flex flex-col justify-between"
-              >
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(project)}
-                    aria-label={`Preview ${project.title}`}
-                    className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  >
-                    <ResilientImage
-                      src={project.imageUrl}
-                      alt={project.imageAlt}
-                      fallbackTitle={project.title}
-                      fallbackIcon={project.fallbackIcon}
-                      className="w-full h-44 object-cover"
-                    />
-                  </button>
-                  <div className="p-gutter-xl flex flex-col gap-gutter-sm">
-                    <header className="flex flex-col gap-gutter-xs">
-                      <h3 className="font-headline text-title-lg text-on-surface">
-                        {project.title}
-                      </h3>
-                      <p className="font-label text-label-md text-lavender">{project.stack}</p>
-                    </header>
-                    <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                      {project.description}
-                    </p>
-                  </div>
+                      <footer className="px-gutter-xl pb-gutter-xl pt-gutter-xs flex items-center gap-gutter-lg">
+                        <a
+                          href={project.githubUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>GitHub</span>
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            open_in_new
+                          </span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProject(project)}
+                          className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+                        >
+                          <span>Live Demo</span>
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            arrow_forward
+                          </span>
+                        </button>
+                      </footer>
+                    </article>
+                  ))}
                 </div>
-
-                <footer className="px-gutter-xl pb-gutter-xl pt-gutter-xs flex items-center gap-gutter-lg">
-                  <a
-                    href={project.githubUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>GitHub</span>
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      open_in_new
-                    </span>
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProject(project)}
-                    className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
-                  >
-                    <span>Live Demo</span>
-                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                      arrow_forward
-                    </span>
-                  </button>
-                </footer>
-              </article>
-            ))}
-          </div>
+              )}
+            </>
+          )}
         </section>
 
         {/* SECTION 5: EDUCATION */}
@@ -445,25 +616,31 @@ export default function App() {
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
-            {EDUCATION.map((item) => (
-              <article
-                key={item.id}
-                className="h-full rounded-lg bg-surface-container-low p-gutter-xl shadow-xl flex flex-col gap-gutter-md"
-              >
-                <header className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-lavender">{item.kicker}</span>
-                  <h3 className="font-headline text-title-lg text-on-surface">{item.degree}</h3>
-                  <p className="font-title text-title-md text-on-surface-variant">
-                    {item.institution}
+          {education.length === 0 ? (
+            <div className="rounded-lg bg-surface-container-low p-gutter-xl font-body text-body-md text-on-surface-variant">
+              Education details have not been added yet.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg items-stretch">
+              {education.map((item) => (
+                <article
+                  key={item.id}
+                  className="h-full rounded-lg bg-surface-container-low p-gutter-xl shadow-xl flex flex-col gap-gutter-md"
+                >
+                  <header className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md text-lavender">{item.kicker}</span>
+                    <h3 className="font-headline text-title-lg text-on-surface">{item.degree}</h3>
+                    <p className="font-title text-title-md text-on-surface-variant">
+                      {item.institution}
+                    </p>
+                  </header>
+                  <p className="font-body text-body-md text-on-surface-variant text-pretty">
+                    {item.description}
                   </p>
-                </header>
-                <p className="font-body text-body-md text-on-surface-variant text-pretty">
-                  {item.description}
-                </p>
-              </article>
-            ))}
-          </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
         {/* SECTION 6: CONTACT */}
@@ -480,7 +657,7 @@ export default function App() {
 
               <div className="flex flex-col gap-gutter-sm pt-gutter-sm">
                 <a
-                  href={`mailto:${PORTFOLIO_PROFILE.email}`}
+                  href={`mailto:${profile.email}`}
                   className="inline-flex items-center gap-gutter-sm font-body text-body-md text-on-surface hover:text-lavender transition-colors"
                 >
                   <span
@@ -489,7 +666,7 @@ export default function App() {
                   >
                     mail
                   </span>
-                  <span>{PORTFOLIO_PROFILE.email}</span>
+                  <span>{profile.email}</span>
                 </a>
                 <div className="inline-flex items-center gap-gutter-sm font-body text-body-md text-on-surface-variant">
                   <span
@@ -498,12 +675,12 @@ export default function App() {
                   >
                     location_on
                   </span>
-                  <span>{PORTFOLIO_PROFILE.institution}</span>
+                  <span>{profile.institution}</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-gutter-md pt-gutter-sm">
-                {PORTFOLIO_PROFILE.socials.map((social) => (
+                {profile.socials.map((social) => (
                   <a
                     key={social.name}
                     href={social.href}
@@ -571,14 +748,21 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
                 <button
                   type="submit"
-                  className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-md bg-lavender text-on-lavender font-label text-label-lg transition-transform duration-state-change ease-state-change hover:opacity-90 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent whitespace-nowrap shrink-0"
+                  disabled={contactSubmitting}
+                  className="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-md bg-lavender text-on-lavender font-label text-label-lg transition-transform duration-state-change ease-state-change hover:opacity-90 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent whitespace-nowrap shrink-0"
                 >
-                  Send Message
+                  {contactSubmitting ? 'Sending...' : 'Send Message'}
                 </button>
+
+                {contactError && (
+                  <p role="alert" className="font-body text-body-md text-lavender">
+                    {contactError}
+                  </p>
+                )}
 
                 {contactSent && (
                   <p role="status" className="font-body text-body-md text-success">
-                    Thank you — your message has been noted.
+                    {contactSuccessMessage}
                   </p>
                 )}
               </div>
@@ -589,7 +773,7 @@ export default function App() {
         {/* Minimal Footer */}
         <footer className="w-[90%] max-w-[1200px] mx-auto pt-gutter-md pb-gutter-xl flex flex-col sm:flex-row items-center justify-between gap-gutter-md border-t border-outline-variant">
           <span className="font-body text-body-md text-on-surface-variant">
-            Vishwanath Nagasanavar · B.Tech AIML, REVA University
+            {profile.name} · B.Tech AIML, REVA University
           </span>
           <a
             href="#hero"

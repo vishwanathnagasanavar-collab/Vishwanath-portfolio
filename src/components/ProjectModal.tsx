@@ -109,17 +109,34 @@ export function ProjectModal({ project, onClose, onInquire }: ProjectModalProps)
           )}
 
           <footer className="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-md border-t border-outline-variant">
-            <a
-              href={project.githubUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors"
-            >
-              <span>GitHub</span>
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                open_in_new
-              </span>
-            </a>
+            <div className="flex items-center gap-gutter-lg">
+              {project.githubUrl && (
+                <a
+                  href={project.githubUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-on-surface hover:text-lavender transition-colors"
+                >
+                  <span>GitHub</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    open_in_new
+                  </span>
+                </a>
+              )}
+              {project.liveDemoUrl && (
+                <a
+                  href={project.liveDemoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors"
+                >
+                  <span>Live URL</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    open_in_new
+                  </span>
+                </a>
+              )}
+            </div>
 
             <button
               type="button"

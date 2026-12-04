@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bot, GraduationCap, Printer, QrCode, Sprout, User } from 'lucide-react';
 
 interface ResilientImageProps {
@@ -17,6 +17,10 @@ export function ResilientImage({
   fallbackIcon = 'portrait',
 }: ResilientImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (hasError) {
     const renderIcon = () => {

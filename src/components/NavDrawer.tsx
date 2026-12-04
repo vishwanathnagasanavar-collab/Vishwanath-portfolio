@@ -4,6 +4,11 @@ import { PORTFOLIO_PROFILE } from '../data/portfolio';
 interface NavDrawerProps {
   isOpen: boolean;
   onClose: () => void;
+  profile?: {
+    monogram: string;
+    location: string;
+    email: string;
+  };
 }
 
 const NAV_ITEMS = [
@@ -15,7 +20,7 @@ const NAV_ITEMS = [
   { href: '#contact', label: 'Contact' },
 ];
 
-export function NavDrawer({ isOpen, onClose }: NavDrawerProps) {
+export function NavDrawer({ isOpen, onClose, profile = PORTFOLIO_PROFILE }: NavDrawerProps) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -41,7 +46,7 @@ export function NavDrawer({ isOpen, onClose }: NavDrawerProps) {
       <nav className="relative ml-auto w-full max-w-sm min-h-screen bg-surface-container p-gutter-xl flex flex-col justify-between shadow-2xl">
         <div className="flex items-center justify-between">
           <span className="font-display text-title-lg text-on-surface">
-            {PORTFOLIO_PROFILE.monogram}
+            {profile.monogram}
           </span>
           <button
             type="button"
@@ -71,13 +76,13 @@ export function NavDrawer({ isOpen, onClose }: NavDrawerProps) {
 
         <div className="flex flex-col gap-gutter-sm pt-gutter-lg border-t border-outline-variant">
           <span className="font-label text-label-sm text-on-surface-variant">
-            {PORTFOLIO_PROFILE.location}
+            {profile.location}
           </span>
           <a
-            href={`mailto:${PORTFOLIO_PROFILE.email}`}
+            href={`mailto:${profile.email}`}
             className="font-body text-body-md text-lavender hover:text-on-surface transition-colors duration-state-change"
           >
-            {PORTFOLIO_PROFILE.email}
+            {profile.email}
           </a>
         </div>
       </nav>

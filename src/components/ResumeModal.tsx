@@ -1,12 +1,36 @@
 import { useEffect } from 'react';
-import { EDUCATION, PORTFOLIO_PROFILE, PROJECTS } from '../data/portfolio';
+import {
+  EDUCATION,
+  EducationItem,
+  PORTFOLIO_PROFILE,
+  PROJECTS,
+  ProjectItem,
+  SKILL_GROUPS,
+  SkillGroup,
+} from '../data/portfolio';
 
 interface ResumeModalProps {
   isOpen: boolean;
   onClose: () => void;
+  profile?: {
+    name: string;
+    role: string;
+    institution: string;
+    resumeFile?: string;
+  };
+  education?: EducationItem[];
+  skillGroups?: SkillGroup[];
+  projects?: ProjectItem[];
 }
 
-export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
+export function ResumeModal({
+  isOpen,
+  onClose,
+  profile = PORTFOLIO_PROFILE,
+  education = EDUCATION,
+  skillGroups = SKILL_GROUPS,
+  projects = PROJECTS,
+}: ResumeModalProps) {
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -17,6 +41,8 @@ export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const competencyList = skillGroups.flatMap((g) => g.skills).join(', ');
 
   return (
     <div
@@ -33,10 +59,10 @@ export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
         <div className="flex items-start justify-between gap-gutter-md">
           <div>
             <h2 className="font-headline text-headline-md text-on-surface">
-              {PORTFOLIO_PROFILE.name}
+              {profile.name}
             </h2>
             <p className="font-body text-body-md text-lavender">
-              B.Tech Artificial Intelligence &amp; Machine Learning · REVA University
+              {profile.role} · {profile.institution}
             </p>
           </div>
           <button
@@ -57,7 +83,7 @@ export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
               Education
             </h3>
             <div className="flex flex-col gap-gutter-xs">
-              {EDUCATION.map((item) => (
+              {education.map((item) => (
                 <p key={item.id}>
                   {item.degree} — {item.institution}
                 </p>
@@ -70,7 +96,8 @@ export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
               Core Competencies
             </h3>
             <p>
-              Python, React, JavaScript, HTML, CSS, Git, GitHub, AI, Machine Learning, Computer Vision (YOLO), Graphic Design, Video Editing
+              {competencyList ||
+                'Python, React, JavaScript, HTML, CSS, Git, GitHub, AI, Machine Learning, Computer Vision (YOLO), Graphic Design, Video Editing'}
             </p>
           </div>
 
@@ -79,11 +106,27 @@ export function ResumeModal({ isOpen, onClose }: ResumeModalProps) {
               Key Projects
             </h3>
             <ul className="list-disc pl-gutter-lg flex flex-col gap-gutter-xs">
-              {PROJECTS.map((project) => (
+              {projects.map((project) => (
                 <li key={project.id}>{project.title}</li>
               ))}
             </ul>
           </div>
+
+          {profile.resumeFile && (
+            <div className="pt-gutter-sm border-t border-outline-variant flex items-center justify-end">
+              <a
+                href={profile.resumeFile}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-gutter-xs font-label text-label-lg text-lavender hover:text-on-surface transition-colors"
+              >
+                <span>View Resume PDF</span>
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  open_in_new
+                </span>
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </div>

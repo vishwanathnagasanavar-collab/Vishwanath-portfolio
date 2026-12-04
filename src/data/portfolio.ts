@@ -16,6 +16,7 @@ export interface ProjectItem {
   imageUrl: string;
   imageAlt: string;
   githubUrl: string;
+  liveDemoUrl?: string;
   highlights: string[];
   architectureSummary: string;
   fallbackIcon: 'sprout' | 'bot' | 'qr' | 'graduation' | 'printer';
